@@ -114,6 +114,32 @@ export function Meeting() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ meetingId: meeting._id }),
       });
+
+      // Demo: Simulate transcript data for testing
+      const demoTranscripts = [
+        "Let's start with the Q3 results overview.",
+        "We saw a 15% increase in user engagement compared to Q2.",
+        "The mobile platform now represents 40% of our total traffic.",
+        "Key metrics show improvement across all major KPIs.",
+        "We need to discuss the marketing budget allocation.",
+        "I propose we increase the paid advertising spend by 20%.",
+        "That should help us reach new customer segments.",
+        "Let's schedule a follow-up meeting with the marketing team.",
+        "Action item: Prepare detailed market analysis by Friday.",
+        "Next, let's review the engineering roadmap.",
+      ];
+
+      demoTranscripts.forEach((text, idx) => {
+        setTimeout(() => {
+          if (socketRef.current) {
+            socketRef.current.emit("transcript-chunk", {
+              meetingId: meeting._id,
+              text,
+              duration: Math.random() * 3 + 2,
+            });
+          }
+        }, idx * 1500);
+      });
     } catch (error) {
       console.error("Failed to start listening:", error);
       toast.error("Failed to start listening");
