@@ -5,8 +5,9 @@ import mongoose from "mongoose";
 import { Server as SocketIOServer } from "socket.io";
 import http from "http";
 import { handleDemo } from "./routes/demo";
-import { createMeeting, getMeeting, endMeeting, getTranscript, addTranscriptChunk } from "./routes/transcript";
+import { createMeeting, getMeeting, endMeeting, getTranscript, addTranscriptChunk, startListening, stopListening } from "./routes/transcript";
 import { generateSummary, answerQuestion, extractKeyPoints } from "./routes/ai";
+import { storage } from "./storage";
 
 declare global {
   var io: SocketIOServer | undefined;
@@ -60,6 +61,10 @@ export function createServer() {
   app.get("/api/meetings/:meetingId/transcript", getTranscript);
   app.post("/api/meetings/:meetingId/transcript-chunk", addTranscriptChunk);
 
+  // Listen control routes
+  app.post("/api/listen/start", startListening);
+  app.post("/api/listen/stop", stopListening);
+
   // AI routes
   app.post("/api/ai/summary", generateSummary);
   app.post("/api/ai/question", answerQuestion);
@@ -80,29 +85,28 @@ export function createServer() {
 
     socket.on("transcript-chunk", async (data: { meetingId: string; text: string; duration?: number }) => {
       try {
-        // Persist to database
-        const meeting = await mongoose.model("Meeting").findByIdAndUpdate(
-          data.meetingId,
-          {
-            $push: {
-              transcriptChunks: {
-                text: data.text,
-                timestamp: new Date(),
-                duration: data.duration || 0,
+        // Try to persist to database first
+        try {
+          await mongoose.model("Meeting").findByIdAndUpdate(
+            data.meetingId,
+            {
+              $push: {
+                transcriptChunks: {
+                  text: data.text,
+                  timestamp: new Date(),
+                  duration: data.duration || 0,
+                },
               },
-            },
-            updatedAt: new Date(),
-          }
-        );
-
-        if (meeting) {
-          // Update full transcript
-          const currentTranscript = (meeting as any).fullTranscript || "";
-          const updatedTranscript = currentTranscript + " " + data.text;
-          await mongoose.model("Meeting").updateOne(
-            { _id: data.meetingId },
-            { fullTranscript: updatedTranscript }
+              updatedAt: new Date(),
+            }
           );
+        } catch (dbError) {
+          // Fallback to in-memory storage
+          storage.addTranscriptChunk(data.meetingId, {
+            text: data.text,
+            timestamp: new Date(),
+            duration: data.duration || 0,
+          });
         }
 
         // Broadcast to all clients in this meeting room
