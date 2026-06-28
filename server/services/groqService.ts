@@ -1,28 +1,30 @@
 import fetch from "node-fetch";
 
-const GROQ_API_KEY = process.env.GROQ_API_KEY;
-const GROQ_BASE_URL = "https://api.groq.com/openai/v1";
+const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY || process.env.GROQ_API_KEY;
+const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
-if (!GROQ_API_KEY) {
-  console.warn("⚠️  GROQ_API_KEY not set - AI features will be mocked");
+if (!OPENROUTER_API_KEY) {
+  console.warn("⚠️  OPENROUTER_API_KEY not set - AI features will be mocked");
 }
 
-interface GroqMessage {
+interface Message {
   role: "system" | "user" | "assistant";
   content: string;
 }
 
-async function callGroqAPI(messages: GroqMessage[], model: string = "llama-3.1-70b-versatile") {
-  if (!GROQ_API_KEY) {
+async function callOpenRouterAPI(messages: Message[], model: string = "meta-llama/llama-3.1-70b-instruct") {
+  if (!OPENROUTER_API_KEY) {
     return null;
   }
 
   try {
-    const response = await fetch(`${GROQ_BASE_URL}/chat/completions`, {
+    const response = await fetch(`${OPENROUTER_BASE_URL}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${GROQ_API_KEY}`,
+        Authorization: `Bearer ${OPENROUTER_API_KEY}`,
+        "HTTP-Referer": "https://meeting-assistant.app",
+        "X-Title": "AI Meeting Assistant",
       },
       body: JSON.stringify({
         model,
@@ -33,13 +35,14 @@ async function callGroqAPI(messages: GroqMessage[], model: string = "llama-3.1-7
     });
 
     if (!response.ok) {
-      throw new Error(`Groq API error: ${response.status}`);
+      const error = await response.text();
+      throw new Error(`OpenRouter API error: ${response.status} - ${error}`);
     }
 
     const data = (await response.json()) as any;
     return data.choices?.[0]?.message?.content || null;
   } catch (error) {
-    console.error("Error calling Groq API:", error);
+    console.error("Error calling OpenRouter API:", error);
     return null;
   }
 }
@@ -50,7 +53,7 @@ export async function generateMeetingSummary(transcript: string): Promise<{
   actionItems: string[];
   decisions: string[];
 } | null> {
-  const messages: GroqMessage[] = [
+  const messages: Message[] = [
     {
       role: "system",
       content: `You are a professional meeting assistant. Analyze the meeting transcript and provide:
@@ -67,7 +70,7 @@ Format your response as JSON with keys: summary, keyPoints (array), actionItems 
     },
   ];
 
-  const response = await callGroqAPI(messages);
+  const response = await callOpenRouterAPI(messages);
 
   if (!response) {
     return null;
@@ -86,7 +89,7 @@ Format your response as JSON with keys: summary, keyPoints (array), actionItems 
       decisions: parsed.decisions || [],
     };
   } catch {
-    console.error("Failed to parse Groq response:", response);
+    console.error("Failed to parse OpenRouter response:", response);
     return null;
   }
 }
@@ -95,7 +98,7 @@ export async function answerMeetingQuestion(
   transcript: string,
   question: string
 ): Promise<string | null> {
-  const messages: GroqMessage[] = [
+  const messages: Message[] = [
     {
       role: "system",
       content: `You are a helpful meeting assistant. Answer questions about the provided meeting transcript. 
@@ -108,11 +111,11 @@ Keep your answer concise and relevant.`,
     },
   ];
 
-  return await callGroqAPI(messages);
+  return await callOpenRouterAPI(messages);
 }
 
 export async function extractKeyTopics(transcript: string): Promise<string[] | null> {
-  const messages: GroqMessage[] = [
+  const messages: Message[] = [
     {
       role: "system",
       content:
@@ -124,7 +127,7 @@ export async function extractKeyTopics(transcript: string): Promise<string[] | n
     },
   ];
 
-  const response = await callGroqAPI(messages);
+  const response = await callOpenRouterAPI(messages);
 
   if (!response) {
     return null;
@@ -140,5 +143,5 @@ export async function extractKeyTopics(transcript: string): Promise<string[] | n
 }
 
 export function isMocked(): boolean {
-  return !GROQ_API_KEY;
+  return !OPENROUTER_API_KEY;
 }
