@@ -115,3 +115,61 @@ export const addTranscriptChunk: RequestHandler = async (req, res) => {
     res.status(500).json({ error: "Failed to add transcript chunk" });
   }
 };
+
+export const startListening: RequestHandler = async (req, res) => {
+  try {
+    const { meetingId } = req.body;
+
+    if (!meetingId) {
+      return res.status(400).json({ error: "meetingId is required" });
+    }
+
+    const meeting = await Meeting.findByIdAndUpdate(
+      meetingId,
+      {
+        status: "listening",
+        listeningStartTime: new Date(),
+        updatedAt: new Date(),
+      },
+      { new: true }
+    );
+
+    if (!meeting) {
+      return res.status(404).json({ error: "Meeting not found" });
+    }
+
+    res.json({ message: "Listening started", meeting });
+  } catch (error) {
+    console.error("Error starting listening:", error);
+    res.status(500).json({ error: "Failed to start listening" });
+  }
+};
+
+export const stopListening: RequestHandler = async (req, res) => {
+  try {
+    const { meetingId } = req.body;
+
+    if (!meetingId) {
+      return res.status(400).json({ error: "meetingId is required" });
+    }
+
+    const meeting = await Meeting.findByIdAndUpdate(
+      meetingId,
+      {
+        status: "stopped",
+        listeningEndTime: new Date(),
+        updatedAt: new Date(),
+      },
+      { new: true }
+    );
+
+    if (!meeting) {
+      return res.status(404).json({ error: "Meeting not found" });
+    }
+
+    res.json({ message: "Listening stopped", meeting });
+  } catch (error) {
+    console.error("Error stopping listening:", error);
+    res.status(500).json({ error: "Failed to stop listening" });
+  }
+};

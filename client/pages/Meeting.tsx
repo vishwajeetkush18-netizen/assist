@@ -1,9 +1,18 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { io, Socket } from "socket.io-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card } from "@/components/ui/card";
-import { AlertCircle, Search, Download, Pause, Play, StopCircle, Loader, Copy, Share2 } from "lucide-react";
+import {
+  Search,
+  ChevronDown,
+  Mic,
+  MicOff,
+  X,
+  Copy,
+  Send,
+  Loader,
+} from "lucide-react";
 import { toast } from "sonner";
 
 interface TranscriptChunk {
@@ -13,28 +22,25 @@ interface TranscriptChunk {
 }
 
 export function Meeting() {
+  const navigate = useNavigate();
   const [meetingId, setMeetingId] = useState<string | null>(null);
-  const [meetingTitle, setMeetingTitle] = useState("New Meeting");
+  const [isListening, setIsListening] = useState(false);
   const [isConnected, setIsConnected] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
   const [transcript, setTranscript] = useState<TranscriptChunk[]>([]);
   const [fullTranscript, setFullTranscript] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [autoScroll, setAutoScroll] = useState(true);
+  const [activeTab, setActiveTab] = useState<"transcript" | "ai">("transcript");
   const [summary, setSummary] = useState<any | null>(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
-  const [showQA, setShowQA] = useState(false);
   const [question, setQuestion] = useState("");
   const [qaResponse, setQaResponse] = useState<string | null>(null);
   const [loadingQA, setLoadingQA] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const [elapsedTime, setElapsedTime] = useState(0);
   const socketRef = useRef<Socket | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
 
+  // Initialize Socket.IO
   useEffect(() => {
-    // Initialize Socket.IO connection
     const socket = io("/", {
       reconnection: true,
       reconnectionDelay: 1000,
@@ -45,7 +51,6 @@ export function Meeting() {
     socketRef.current = socket;
 
     socket.on("connect", () => {
-      console.log("Connected to server");
       setIsConnected(true);
       if (meetingId) {
         socket.emit("join-meeting", meetingId);
@@ -53,7 +58,6 @@ export function Meeting() {
     });
 
     socket.on("disconnect", () => {
-      console.log("Disconnected from server");
       setIsConnected(false);
     });
 
@@ -64,43 +68,28 @@ export function Meeting() {
 
     socket.on("error", (error: any) => {
       console.error("Socket error:", error);
-      toast.error("Connection error: " + error.message);
+      toast.error("Connection error");
     });
 
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
       socket.disconnect();
     };
   }, [meetingId]);
 
-  // Auto-scroll when new transcript arrives
+  // Auto-scroll
   useEffect(() => {
-    if (autoScroll) {
+    if (autoScroll && activeTab === "transcript") {
       transcriptEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [transcript, autoScroll]);
+  }, [transcript, autoScroll, activeTab]);
 
-  const mockTranscripts = [
-    "Let's start with the Q3 results overview.",
-    "We saw a 15% increase in user engagement compared to Q2.",
-    "The mobile platform now represents 40% of our total traffic.",
-    "Key metrics show improvement across all major KPIs.",
-    "We need to discuss the marketing budget allocation.",
-    "I propose we increase the paid advertising spend by 20%.",
-    "That should help us reach new customer segments.",
-    "Let's schedule a follow-up meeting with the marketing team.",
-    "Action item: Prepare detailed market analysis by Friday.",
-    "Next, let's review the engineering roadmap.",
-  ];
-
-  const handleStartMeeting = async () => {
+  const handleStartListening = async () => {
     try {
-      const title = meetingTitle || `Meeting ${new Date().toLocaleString()}`;
       const response = await fetch("/api/meetings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title,
+          title: "Mobile Meeting",
           userId: "user-" + Math.random().toString(36).substr(2, 9),
         }),
       });
@@ -108,82 +97,53 @@ export function Meeting() {
       const meeting = await response.json();
       setMeetingId(meeting._id);
 
-      // Join meeting via socket
       if (socketRef.current) {
         socketRef.current.emit("join-meeting", meeting._id);
       }
 
-      setIsRecording(true);
+      setIsListening(true);
       setTranscript([]);
       setFullTranscript("");
-      setElapsedTime(0);
-      setIsPaused(false);
       setSummary(null);
+      setQaResponse(null);
+      toast.success("Listening started");
 
-      // Start timer
-      timerRef.current = setInterval(() => {
-        setElapsedTime((prev) => prev + 1);
-      }, 1000);
-
-      toast.success("Meeting started");
-
-      // Simulate receiving transcript chunks for demo
-      mockTranscripts.forEach((text, idx) => {
-        setTimeout(() => {
-          const newChunk: TranscriptChunk = {
-            text,
-            timestamp: new Date(),
-            duration: Math.random() * 3 + 2,
-          };
-          if (socketRef.current) {
-            socketRef.current.emit("transcript-chunk", {
-              meetingId: meeting._id,
-              text,
-              duration: newChunk.duration,
-            });
-          }
-        }, idx * 1500);
+      // Notify backend to start listening
+      await fetch("/api/listen/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ meetingId: meeting._id }),
       });
     } catch (error) {
-      console.error("Failed to start meeting:", error);
-      toast.error("Failed to start meeting");
+      console.error("Failed to start listening:", error);
+      toast.error("Failed to start listening");
     }
   };
 
-  const handleStopMeeting = async () => {
+  const handleStopListening = async () => {
     try {
-      if (meetingId && timerRef.current) {
-        clearInterval(timerRef.current);
-        await fetch(`/api/meetings/${meetingId}/end`, { method: "POST" });
-        setIsRecording(false);
-        toast.success("Meeting ended");
+      if (meetingId) {
+        await fetch("/api/listen/stop", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ meetingId }),
+        });
+        
+        await fetch(`/api/meetings/${meetingId}/end`, {
+          method: "POST",
+        });
       }
+      setIsListening(false);
+      toast.success("Listening stopped");
     } catch (error) {
-      console.error("Failed to end meeting:", error);
-      toast.error("Failed to end meeting");
+      console.error("Failed to stop listening:", error);
+      toast.error("Failed to stop listening");
     }
-  };
-
-  const handleTogglePause = () => {
-    setIsPaused(!isPaused);
-    if (isPaused && timerRef.current === null) {
-      timerRef.current = setInterval(() => {
-        setElapsedTime((prev) => prev + 1);
-      }, 1000);
-    } else if (!isPaused && timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-  };
-
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(fullTranscript);
-    toast.success("Transcript copied to clipboard");
   };
 
   const handleGenerateSummary = async () => {
     if (!fullTranscript.trim()) {
-      toast.error("No transcript to summarize");
+      toast.error("No transcript yet");
       return;
     }
     setLoadingSummary(true);
@@ -195,6 +155,7 @@ export function Meeting() {
       });
       const data = await response.json();
       setSummary(data);
+      setActiveTab("ai");
       toast.success("Summary generated");
     } catch (error) {
       console.error("Failed to generate summary:", error);
@@ -206,7 +167,7 @@ export function Meeting() {
 
   const handleAskQuestion = async () => {
     if (!question.trim()) {
-      toast.error("Please enter a question");
+      toast.error("Enter a question");
       return;
     }
     if (!fullTranscript.trim()) {
@@ -231,307 +192,283 @@ export function Meeting() {
     }
   };
 
-  const formatDuration = (seconds: number) => {
-    const h = Math.floor(seconds / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    const s = seconds % 60;
-    if (h > 0) return `${h}h ${m}m`;
-    if (m > 0) return `${m}m ${s}s`;
-    return `${s}s`;
-  };
-
   const filteredTranscript = searchTerm
-    ? transcript.filter((chunk) => chunk.text.toLowerCase().includes(searchTerm.toLowerCase()))
+    ? transcript.filter((chunk) =>
+        chunk.text.toLowerCase().includes(searchTerm.toLowerCase())
+      )
     : transcript;
 
   const formatTime = (date: Date) => {
-    const d = new Date(date);
-    return d.toLocaleTimeString();
+    return new Date(date).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800">
-      <div className="max-w-7xl mx-auto p-4 md:p-6">
-        {/* Header */}
-        <div className="bg-slate-800 rounded-lg shadow-lg p-6 mb-6">
-          <div className="flex items-center justify-between mb-4 flex-wrap gap-4">
-            <div className="flex-1 min-w-0">
-              <h1 className="text-3xl font-bold text-white">AI Meeting Assistant</h1>
-              <p className="text-slate-400 text-sm mt-1">Real-time transcription & AI-powered insights</p>
+    <div className="fixed inset-0 bg-slate-900 text-white flex flex-col">
+      {/* Header */}
+      <div className="bg-slate-800 px-4 py-3 flex items-center justify-between border-b border-slate-700">
+        <div>
+          <h1 className="font-semibold text-lg">Meeting</h1>
+          <p className="text-xs text-slate-400">
+            {isConnected ? "🟢 Connected" : "🔴 Disconnected"}
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate("/")}
+          className="text-slate-400 hover:text-white"
+        >
+          <X className="w-5 h-5" />
+        </Button>
+      </div>
+
+      {/* Main Content */}
+      <div className="flex-1 overflow-y-auto">
+        {!isListening ? (
+          // Pre-meeting view
+          <div className="flex flex-col items-center justify-center h-full px-6 gap-6 pb-20">
+            <div className="text-center space-y-2">
+              <h2 className="text-2xl font-bold">Ready to listen?</h2>
+              <p className="text-slate-400">
+                Tap below to start capturing your meeting
+              </p>
             </div>
-            <div className="flex items-center gap-3">
-              <div
-                className={`w-3 h-3 rounded-full ${isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"}`}
-              />
-              <span className="text-sm font-medium text-slate-300">
-                {isConnected ? "Connected" : "Disconnected"}
-              </span>
-            </div>
+            <Button
+              onClick={handleStartListening}
+              size="lg"
+              className="bg-green-600 hover:bg-green-700 w-full max-w-sm h-14 text-lg"
+            >
+              <Mic className="w-5 h-5 mr-2" />
+              Start Listening
+            </Button>
+            <p className="text-xs text-slate-500 text-center max-w-sm">
+              Make sure your laptop is capturing system audio from your meeting
+            </p>
           </div>
-
-          {/* Meeting Title Input */}
-          {!isRecording ? (
-            <div className="mb-4">
-              <Input
-                placeholder="Meeting title (optional)"
-                value={meetingTitle}
-                onChange={(e) => setMeetingTitle(e.target.value)}
-                className="bg-slate-700 border-slate-600 text-white placeholder-slate-500 max-w-md"
-              />
-            </div>
-          ) : null}
-
-          {/* Controls */}
-          <div className="flex gap-3 flex-wrap">
-            {!isRecording ? (
-              <Button
-                onClick={handleStartMeeting}
-                className="bg-green-600 hover:bg-green-700"
+        ) : (
+          // Active meeting view - Tabs
+          <>
+            {/* Tab selector */}
+            <div className="flex border-b border-slate-700 bg-slate-800 sticky top-0 z-10">
+              <button
+                onClick={() => setActiveTab("transcript")}
+                className={`flex-1 px-4 py-3 text-sm font-medium transition ${
+                  activeTab === "transcript"
+                    ? "border-b-2 border-blue-500 text-white"
+                    : "text-slate-400"
+                }`}
               >
-                <Play className="w-4 h-4 mr-2" />
-                Start Meeting
-              </Button>
-            ) : (
-              <>
-                <Button
-                  onClick={handleTogglePause}
-                  className={isPaused ? "bg-green-600 hover:bg-green-700" : "bg-yellow-600 hover:bg-yellow-700"}
-                >
-                  {isPaused ? (
-                    <>
-                      <Play className="w-4 h-4 mr-2" />
-                      Resume
-                    </>
+                Transcript ({transcript.length})
+              </button>
+              <button
+                onClick={() => setActiveTab("ai")}
+                className={`flex-1 px-4 py-3 text-sm font-medium transition ${
+                  activeTab === "ai"
+                    ? "border-b-2 border-blue-500 text-white"
+                    : "text-slate-400"
+                }`}
+              >
+                AI Panel
+              </button>
+            </div>
+
+            {/* Transcript Tab */}
+            {activeTab === "transcript" && (
+              <div className="px-4 py-4 pb-24">
+                {/* Search */}
+                <div className="mb-4">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
+                    <Input
+                      type="text"
+                      placeholder="Search..."
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      className="pl-10 bg-slate-700 border-slate-600 text-sm"
+                    />
+                  </div>
+                </div>
+
+                {/* Transcript content */}
+                <div className="space-y-3">
+                  {filteredTranscript.length === 0 ? (
+                    <div className="text-center py-12 text-slate-400">
+                      <p className="text-sm">Waiting for transcript...</p>
+                    </div>
                   ) : (
                     <>
-                      <Pause className="w-4 h-4 mr-2" />
-                      Pause
+                      {filteredTranscript.map((chunk, idx) => (
+                        <div key={idx} className="bg-slate-800 rounded-lg p-3">
+                          <div className="flex justify-between mb-2 text-xs text-slate-500">
+                            <span>{formatTime(chunk.timestamp)}</span>
+                            <span>{chunk.duration.toFixed(1)}s</span>
+                          </div>
+                          <p className="text-sm text-slate-200 leading-relaxed">
+                            {chunk.text}
+                          </p>
+                        </div>
+                      ))}
+                      <div ref={transcriptEndRef} />
                     </>
                   )}
-                </Button>
-                <Button
-                  onClick={handleStopMeeting}
-                  className="bg-red-600 hover:bg-red-700"
-                >
-                  <StopCircle className="w-4 h-4 mr-2" />
-                  End Meeting
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Main Transcript Area */}
-          <div className="lg:col-span-2">
-            <div className="bg-slate-800 rounded-lg shadow-lg overflow-hidden flex flex-col h-[600px]">
-              {/* Search Bar */}
-              <div className="p-4 border-b border-slate-700">
-                <div className="relative">
-                  <Search className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
-                  <Input
-                    type="text"
-                    placeholder="Search transcript..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-10 bg-slate-700 border-slate-600 text-white placeholder-slate-500"
-                  />
                 </div>
-                <label className="flex items-center gap-2 mt-3 text-sm text-slate-300 cursor-pointer">
+
+                {/* Auto-scroll toggle */}
+                <div className="mt-4 flex items-center gap-2 text-xs">
                   <input
                     type="checkbox"
+                    id="autoscroll"
                     checked={autoScroll}
                     onChange={(e) => setAutoScroll(e.target.checked)}
                     className="rounded"
                   />
-                  Auto-scroll
-                </label>
-              </div>
-
-              {/* Transcript Content */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                {!isRecording && transcript.length === 0 ? (
-                  <div className="flex items-center justify-center h-full">
-                    <div className="text-center text-slate-400">
-                      <AlertCircle className="w-12 h-12 mx-auto mb-3 opacity-50" />
-                      <p>Start a meeting to begin transcription</p>
-                    </div>
-                  </div>
-                ) : filteredTranscript.length === 0 && searchTerm ? (
-                  <div className="text-center text-slate-400 py-8">
-                    No results found for "{searchTerm}"
-                  </div>
-                ) : (
-                  <>
-                    {filteredTranscript.map((chunk, idx) => (
-                      <div
-                        key={idx}
-                        className="bg-slate-700 rounded p-3 hover:bg-slate-600 transition"
-                      >
-                        <div className="flex justify-between items-start gap-2 mb-2">
-                          <span className="text-xs text-slate-400">{formatTime(chunk.timestamp)}</span>
-                          <span className="text-xs text-slate-500">
-                            {chunk.duration.toFixed(1)}s
-                          </span>
-                        </div>
-                        <p className="text-slate-100 text-sm leading-relaxed">{chunk.text}</p>
-                      </div>
-                    ))}
-                    <div ref={transcriptEndRef} />
-                  </>
-                )}
-              </div>
-
-              {/* Footer Stats */}
-              <div className="border-t border-slate-700 bg-slate-800 px-4 py-3 text-xs text-slate-400">
-                <div className="flex justify-between items-center flex-wrap gap-2">
-                  <span>
-                    {transcript.length} chunks • {fullTranscript.length} chars • {formatDuration(elapsedTime)}
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={copyToClipboard}
-                      className="text-xs"
-                    >
-                      <Copy className="w-3 h-3 mr-1" />
-                      Copy
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="text-xs"
-                    >
-                      <Download className="w-3 h-3 mr-1" />
-                      Export
-                    </Button>
-                  </div>
+                  <label htmlFor="autoscroll" className="text-slate-400">
+                    Auto-scroll
+                  </label>
                 </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Sidebar - AI Features Panel */}
-          <div className="bg-slate-800 rounded-lg shadow-lg p-6 h-fit max-h-[800px] overflow-y-auto">
-            <h2 className="text-lg font-bold text-white mb-4">AI Features</h2>
-            <div className="space-y-3">
-              <Button
-                onClick={handleGenerateSummary}
-                disabled={!fullTranscript || loadingSummary}
-                className="w-full bg-blue-600 hover:bg-blue-700"
-              >
-                {loadingSummary ? (
-                  <>
-                    <Loader className="w-4 h-4 mr-2 animate-spin" />
-                    Generating...
-                  </>
-                ) : (
-                  <>📝 Generate Summary</>
-                )}
-              </Button>
-              <Button
-                onClick={() => setShowQA(!showQA)}
-                className="w-full bg-indigo-600 hover:bg-indigo-700"
-                disabled={!fullTranscript}
-              >
-                💬 Ask Question
-              </Button>
-              <Button className="w-full bg-purple-600 hover:bg-purple-700" disabled={!fullTranscript}>
-                📎 Export as PDF
-              </Button>
-            </div>
-
-            {/* Summary Display */}
-            {summary && (
-              <div className="mt-6 pt-6 border-t border-slate-700">
-                <h3 className="text-sm font-semibold text-slate-300 mb-3">Summary</h3>
-                <p className="text-xs text-slate-400 leading-relaxed mb-3">{summary.summary}</p>
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold text-slate-300">Key Points</h4>
-                  <ul className="text-xs text-slate-400 space-y-1">
-                    {summary.keyPoints.map((point, idx) => (
-                      <li key={idx} className="ml-3">
-                        • {point}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                {summary.actionItems.length > 0 && (
-                  <div className="space-y-2 mt-3">
-                    <h4 className="text-xs font-semibold text-slate-300">Action Items</h4>
-                    <ul className="text-xs text-slate-400 space-y-1">
-                      {summary.actionItems.map((item, idx) => (
-                        <li key={idx} className="ml-3">
-                          ✓ {item}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
               </div>
             )}
 
-            {/* Q&A Section */}
-            {showQA && (
-              <div className="mt-6 pt-6 border-t border-slate-700">
-                <h3 className="text-sm font-semibold text-slate-300 mb-3">Ask a Question</h3>
-                <div className="space-y-2">
-                  <Input
-                    type="text"
-                    placeholder="Ask about the meeting..."
-                    value={question}
-                    onChange={(e) => setQuestion(e.target.value)}
-                    onKeyPress={(e) => e.key === "Enter" && handleAskQuestion()}
-                    className="bg-slate-700 border-slate-600 text-white placeholder-slate-500 text-xs"
-                  />
+            {/* AI Panel Tab */}
+            {activeTab === "ai" && (
+              <div className="px-4 py-4 pb-24 space-y-4">
+                {/* Summary Section */}
+                <div>
                   <Button
-                    onClick={handleAskQuestion}
-                    disabled={!question.trim() || loadingQA}
-                    className="w-full bg-indigo-600 hover:bg-indigo-700 text-sm"
+                    onClick={handleGenerateSummary}
+                    disabled={!fullTranscript || loadingSummary}
+                    className="w-full bg-blue-600 hover:bg-blue-700 text-sm"
                   >
-                    {loadingQA ? (
+                    {loadingSummary ? (
                       <>
-                        <Loader className="w-3 h-3 mr-2 animate-spin" />
-                        Thinking...
+                        <Loader className="w-4 h-4 mr-2 animate-spin" />
+                        Generating...
                       </>
                     ) : (
-                      "Send"
+                      "📝 Generate Summary"
                     )}
                   </Button>
+
+                  {summary && (
+                    <div className="mt-4 bg-slate-800 rounded-lg p-4 space-y-3">
+                      <h3 className="font-semibold text-sm">Summary</h3>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {summary.summary}
+                      </p>
+
+                      {summary.keyPoints && summary.keyPoints.length > 0 && (
+                        <div>
+                          <h4 className="text-xs font-semibold text-slate-300 mb-2">
+                            Key Points
+                          </h4>
+                          <ul className="text-xs text-slate-400 space-y-1">
+                            {summary.keyPoints.map((point, idx) => (
+                              <li key={idx}>• {point}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {summary.actionItems && summary.actionItems.length > 0 && (
+                        <div>
+                          <h4 className="text-xs font-semibold text-slate-300 mb-2">
+                            Action Items
+                          </h4>
+                          <ul className="text-xs text-slate-400 space-y-1">
+                            {summary.actionItems.map((item, idx) => (
+                              <li key={idx}>✓ {item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                {qaResponse && (
-                  <div className="mt-3 p-2 bg-slate-700 rounded text-xs text-slate-300">
-                    {qaResponse}
+
+                {/* Q&A Section */}
+                <div className="bg-slate-800 rounded-lg p-4 space-y-3">
+                  <h3 className="font-semibold text-sm">Ask a Question</h3>
+                  <div className="space-y-2">
+                    <Input
+                      type="text"
+                      placeholder="Ask about the meeting..."
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                      onKeyPress={(e) => e.key === "Enter" && handleAskQuestion()}
+                      className="bg-slate-700 border-slate-600 text-xs"
+                      disabled={!fullTranscript}
+                    />
+                    <Button
+                      onClick={handleAskQuestion}
+                      disabled={!question.trim() || loadingQA || !fullTranscript}
+                      className="w-full bg-indigo-600 hover:bg-indigo-700 text-xs"
+                    >
+                      {loadingQA ? (
+                        <>
+                          <Loader className="w-3 h-3 mr-2 animate-spin" />
+                          Thinking...
+                        </>
+                      ) : (
+                        <>
+                          <Send className="w-3 h-3 mr-2" />
+                          Send
+                        </>
+                      )}
+                    </Button>
                   </div>
-                )}
+
+                  {qaResponse && (
+                    <div className="bg-slate-700 rounded p-3 space-y-2">
+                      <p className="text-xs text-slate-300">{qaResponse}</p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigator.clipboard.writeText(qaResponse)}
+                        className="text-xs h-7"
+                      >
+                        <Copy className="w-3 h-3 mr-1" />
+                        Copy
+                      </Button>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
-
-            <div className="mt-6 pt-6 border-t border-slate-700">
-              <h3 className="text-sm font-semibold text-slate-300 mb-3">Meeting Info</h3>
-              <div className="space-y-2 text-xs text-slate-400">
-                <div className="flex justify-between">
-                  <span>Status:</span>
-                  <span className="text-slate-200">
-                    {isRecording ? "🔴 Recording" : "⚫ Idle"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Transcript Lines:</span>
-                  <span className="text-slate-200">{transcript.length}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Total Duration:</span>
-                  <span className="text-slate-200">
-                    {transcript.reduce((sum, c) => sum + c.duration, 0).toFixed(1)}s
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+          </>
+        )}
       </div>
+
+      {/* Footer - Controls */}
+      {isListening && (
+        <div className="fixed bottom-0 left-0 right-0 bg-slate-800 border-t border-slate-700 px-4 py-3">
+          <div className="flex gap-2">
+            <Button
+              onClick={handleStopListening}
+              className="flex-1 bg-red-600 hover:bg-red-700 text-sm"
+            >
+              <MicOff className="w-4 h-4 mr-2" />
+              Stop
+            </Button>
+            <Button
+              onClick={() =>
+                navigator.clipboard.writeText(fullTranscript)
+              }
+              variant="outline"
+              className="flex-1 text-sm"
+              disabled={!fullTranscript}
+            >
+              <Copy className="w-4 h-4 mr-2" />
+              Copy
+            </Button>
+          </div>
+          <p className="text-xs text-slate-400 text-center mt-2">
+            {transcript.length} lines • {fullTranscript.length} chars
+          </p>
+        </div>
+      )}
     </div>
   );
 }

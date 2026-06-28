@@ -1,61 +1,75 @@
-import { DemoResponse } from "@shared/api";
-import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Headphones, Zap, Search, MessageSquare } from "lucide-react";
 
 export default function Index() {
-  const [exampleFromServer, setExampleFromServer] = useState("");
-  // Fetch users on component mount
-  useEffect(() => {
-    fetchDemo();
-  }, []);
-
-  // Example of how to fetch data from the server (if needed)
-  const fetchDemo = async () => {
-    try {
-      const response = await fetch("/api/demo");
-      const data = (await response.json()) as DemoResponse;
-      setExampleFromServer(data.message);
-    } catch (error) {
-      console.error("Error fetching hello:", error);
-    }
-  };
+  const navigate = useNavigate();
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200">
-      <div className="text-center">
-        {/* TODO: FUSION_GENERATION_APP_PLACEHOLDER replace everything here with the actual app! */}
-        <h1 className="text-2xl font-semibold text-slate-800 flex items-center justify-center gap-3">
-          <svg
-            className="animate-spin h-8 w-8 text-slate-400"
-            viewBox="0 0 50 50"
-          >
-            <circle
-              className="opacity-30"
-              cx="25"
-              cy="25"
-              r="20"
-              stroke="currentColor"
-              strokeWidth="5"
-              fill="none"
-            />
-            <circle
-              className="text-slate-600"
-              cx="25"
-              cy="25"
-              r="20"
-              stroke="currentColor"
-              strokeWidth="5"
-              fill="none"
-              strokeDasharray="100"
-              strokeDashoffset="75"
-            />
-          </svg>
-          Generating your app...
-        </h1>
-        <p className="mt-4 text-slate-600 max-w-md">
-          Watch the chat on the left for updates that might need your attention
-          to finish generating
+    <div className="min-h-screen bg-gradient-to-b from-blue-600 to-blue-800 text-white flex flex-col">
+      {/* Header */}
+      <div className="px-6 pt-8 pb-4">
+        <h1 className="text-3xl font-bold">Meeting Assistant</h1>
+        <p className="text-blue-100 text-sm mt-1">Real-time transcription & AI insights</p>
+      </div>
+
+      {/* Main Content */}
+      <div className="flex-1 px-6 py-8 flex flex-col justify-center gap-6">
+        {/* Feature Cards */}
+        <div className="space-y-4">
+          <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="flex items-start gap-3">
+              <Headphones className="w-6 h-6 flex-shrink-0 mt-1" />
+              <div>
+                <h3 className="font-semibold">Live Transcription</h3>
+                <p className="text-blue-100 text-sm">Real-time meeting capture</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="flex items-start gap-3">
+              <Zap className="w-6 h-6 flex-shrink-0 mt-1" />
+              <div>
+                <h3 className="font-semibold">AI Summaries</h3>
+                <p className="text-blue-100 text-sm">Key points & action items</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="flex items-start gap-3">
+              <Search className="w-6 h-6 flex-shrink-0 mt-1" />
+              <div>
+                <h3 className="font-semibold">Searchable History</h3>
+                <p className="text-blue-100 text-sm">Find any discussion instantly</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-white/10 backdrop-blur-sm rounded-lg p-4 border border-white/20">
+            <div className="flex items-start gap-3">
+              <MessageSquare className="w-6 h-6 flex-shrink-0 mt-1" />
+              <div>
+                <h3 className="font-semibold">Ask Questions</h3>
+                <p className="text-blue-100 text-sm">AI answers about the meeting</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* CTA Button */}
+      <div className="px-6 pb-8">
+        <Button
+          onClick={() => navigate("/meeting")}
+          className="w-full bg-white text-blue-600 hover:bg-blue-50 font-semibold text-lg h-12"
+        >
+          Start Meeting
+        </Button>
+        <p className="text-center text-blue-100 text-xs mt-4">
+          Laptop service captures audio in background
         </p>
-        <p className="mt-4 hidden max-w-md">{exampleFromServer}</p>
       </div>
     </div>
   );

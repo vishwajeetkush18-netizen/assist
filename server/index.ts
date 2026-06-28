@@ -5,7 +5,7 @@ import mongoose from "mongoose";
 import { Server as SocketIOServer } from "socket.io";
 import http from "http";
 import { handleDemo } from "./routes/demo";
-import { createMeeting, getMeeting, endMeeting, getTranscript, addTranscriptChunk } from "./routes/transcript";
+import { createMeeting, getMeeting, endMeeting, getTranscript, addTranscriptChunk, startListening, stopListening } from "./routes/transcript";
 import { generateSummary, answerQuestion, extractKeyPoints } from "./routes/ai";
 
 declare global {
@@ -59,6 +59,10 @@ export function createServer() {
   app.post("/api/meetings/:meetingId/end", endMeeting);
   app.get("/api/meetings/:meetingId/transcript", getTranscript);
   app.post("/api/meetings/:meetingId/transcript-chunk", addTranscriptChunk);
+
+  // Listen control routes
+  app.post("/api/listen/start", startListening);
+  app.post("/api/listen/stop", stopListening);
 
   // AI routes
   app.post("/api/ai/summary", generateSummary);

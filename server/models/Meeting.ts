@@ -11,7 +11,9 @@ export interface IMeeting extends Document {
   userId: string;
   startTime: Date;
   endTime?: Date;
-  status: "active" | "completed" | "paused";
+  listeningStartTime?: Date;
+  listeningEndTime?: Date;
+  status: "active" | "completed" | "paused" | "listening" | "stopped";
   transcriptChunks: ITranscriptChunk[];
   fullTranscript: string;
   createdAt: Date;
@@ -29,7 +31,9 @@ const meetingSchema = new Schema<IMeeting>({
   userId: { type: String, required: true },
   startTime: { type: Date, default: Date.now },
   endTime: { type: Date },
-  status: { type: String, enum: ["active", "completed", "paused"], default: "active" },
+  listeningStartTime: { type: Date },
+  listeningEndTime: { type: Date },
+  status: { type: String, enum: ["active", "completed", "paused", "listening", "stopped"], default: "active" },
   transcriptChunks: [transcriptChunkSchema],
   fullTranscript: { type: String, default: "" },
   createdAt: { type: Date, default: Date.now },
